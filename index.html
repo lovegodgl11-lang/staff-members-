@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class=""><head><script>window.livecodes = window.livecodes || {};</script><title>Staff members </title><meta name="title" content="Staff members "><meta name="description" content="Live status "><meta charset="UTF-8">
+<html lang="en" class=""><head><script>window.livecodes = window.livecodes || {};</script><title>Staff members </title><meta name="title" content="Staff members "><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="./style.css"><script src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.js" async=""></script><script type="importmap">{
   "imports": {}
 }</script></head><body>
@@ -26,6 +26,7 @@
     </style>
 
 
+    <audio id="music-player" crossorigin="anonymous"></audio>
     <div id="login-view" class="min-h-screen flex items-center justify-center p-4">
         <div class="w-full max-w-sm mx-auto bg-white p-8 rounded-2xl shadow-lg">
             <h2 class="text-2xl font-bold text-center mb-2">Check Bus Status</h2>
@@ -90,9 +91,10 @@
             projectId: "navrosetailorapp"
         };
         
-        let db, staffRef = null, busRef = null;
+        let db, staffRef = null, busRef = null, mediaControlsRef = null;
         let countdownInterval = null;
         let previousStatus = null;
+        let musicPlayer;
 
         const getTodayDateString = () => new Date().toISOString().slice(0, 10);
 
@@ -159,8 +161,6 @@
 
             const trafficLightContainer = document.getElementById('traffic-light-container');
             
-            // Simplified ETA: Assume a fixed time (e.g., 15 mins) from when trip starts.
-            // A real app would use Maps API to calculate ETA from bus location to pickup point.
             if (data.status === 'Waiting' && data.eta) {
                 trafficLightContainer.classList.remove('hidden');
                 updateCountdown(data.eta);
@@ -186,6 +186,25 @@
             }
         }
 
+        function handleMediaControls(snapshot) {
+            if (!snapshot.exists()) return;
+            const data = snapshot.val();
+            
+            if (data.trackUrl && musicPlayer.src !== data.trackUrl) {
+                musicPlayer.src = data.trackUrl;
+            }
+            if (typeof data.volume === 'number' && musicPlayer.volume !== data.volume) {
+                musicPlayer.volume = data.volume;
+            }
+
+            switch (data.command) {
+                case 'play': musicPlayer.play().catch(e => console.error("Audio play failed:", e)); break;
+                case 'pause': musicPlayer.pause(); break;
+                case 'stop': musicPlayer.pause(); musicPlayer.src = ''; break;
+            }
+        }
+
+
         function showDetailsView(staffData) {
             document.getElementById('login-view').classList.add('hidden');
             document.getElementById('details-view').classList.remove('hidden');
@@ -193,14 +212,17 @@
             const today = getTodayDateString();
             staffRef = db.ref(`bus_transport/${today}/staff_queue/${staffData.key}`);
             busRef = db.ref(`bus_transport/${today}/bus_details`);
+            mediaControlsRef = db.ref(`bus_transport/${today}/media_controls`);
             
             staffRef.on('value', handleDataChange);
             busRef.on('value', handleBusChange);
+            mediaControlsRef.on('value', handleMediaControls);
         }
         
         function resetToLogin() {
             if (staffRef) staffRef.off();
             if (busRef) busRef.off();
+            if (mediaControlsRef) mediaControlsRef.off();
             if (countdownInterval) clearInterval(countdownInterval);
             previousStatus = null;
             document.getElementById('login-view').classList.remove('hidden');
@@ -211,6 +233,8 @@
         document.addEventListener('DOMContentLoaded', () => {
             firebase.initializeApp(firebaseConfig);
             db = firebase.database();
+            musicPlayer = document.getElementById('music-player');
+            musicPlayer.volume = 0.8;
 
             document.getElementById('login-form').addEventListener('submit', async (e) => {
                 e.preventDefault();
