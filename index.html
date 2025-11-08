@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en" class=""><head><script>window.livecodes = window.livecodes || {};</script><title>Staff members </title><meta name="title" content="Staff members "><meta name="description" content="Live status "><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="stylesheet" href="./style.css"><script src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.js" async=""></script><script type="importmap">{
+  "imports": {}
+}</script></head><body>
+
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Your Bus Status</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&display.swap');
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display.swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .digital-font { font-family: 'Orbitron', sans-serif; }
+        .light {
+            width: 40px; height: 40px; border-radius: 50%; background-color: #333;
+            transition: background-color 0.3s ease; box-shadow: 0 0 5px rgba(0,0,0,0.5) inset;
+        }
+        .light.red { background-color: #ef4444; box-shadow: 0 0 15px #ef4444; }
+        .light.yellow { background-color: #f59e0b; box-shadow: 0 0 15px #f59e0b; }
+        .light.green { background-color: #22c55e; box-shadow: 0 0 15px #22c55e; }
+    </style>
+
+
+    <div id="login-view" class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-sm mx-auto bg-white p-8 rounded-2xl shadow-lg">
+            <h2 class="text-2xl font-bold text-center mb-2">Check Bus Status</h2>
+            <p class="text-center text-gray-600 mb-6">Enter your mobile number.</p>
+            <form id="login-form">
+                <div class="mb-4">
+                    <label for="mobile-number" class="block text-sm font-medium text-gray-700">Mobile Number</label>
+                    <input type="tel" id="mobile-number" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500" required="" pattern="\d{10}">
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 font-semibold">Check Status</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="details-view" class="hidden min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-sm mx-auto bg-white p-6 sm:p-8 rounded-2xl shadow-lg">
+            <h2 class="text-2xl font-bold text-center mb-6">Your Trip Details</h2>
+            <div class="space-y-4">
+                <div>
+                    <p class="text-sm text-gray-500">Your Name</p>
+                    <p id="staff-name-display" class="text-lg font-semibold text-gray-800">-</p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Your Token Number</p>
+                    <p id="token-number-display" class="text-5xl font-extrabold text-indigo-600 text-center py-4">-</p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Destination</p>
+                    <p id="destination-display" class="text-lg font-semibold text-gray-800">-</p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Current Status</p>
+                    <p id="status-display" class="text-lg font-semibold text-center">-</p>
+                </div>
+                
+                <!-- Traffic Light ETA -->
+                <div id="traffic-light-container" class="hidden text-center p-4 bg-gray-900 text-white rounded-lg">
+                    <div class="flex justify-center items-center space-x-4 mb-3">
+                        <div id="light-red" class="light"></div>
+                        <div id="light-yellow" class="light"></div>
+                        <div id="light-green" class="light"></div>
+                    </div>
+                    <p id="eta-display" class="text-5xl digital-font tracking-widest"></p>
+                    <p id="eta-status-text" class="mt-1 text-lg font-semibold uppercase tracking-wider">WAITING FOR BUS</p>
+                </div>
+
+                <!-- Live Location -->
+                 <div class="text-center p-4 bg-gray-100 rounded-lg">
+                    <p class="text-sm text-gray-500">Bus Live Location</p>
+                    <p id="bus-location-display" class="text-lg font-semibold text-gray-800 mt-1">Fetching...</p>
+                 </div>
+            </div>
+            <button id="back-to-login" class="mt-6 w-full text-indigo-600 hover:text-indigo-800 font-semibold">Check Another Number</button>
+        </div>
+    </div>
+    
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyC0_DQIiyaVQllFH4pxH1Dm3r2kFXXoOgc",
+            authDomain: "navrosetailorapp.firebaseapp.com",
+            databaseURL: "https://navrosetailorapp-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "navrosetailorapp"
+        };
+        
+        let db, staffRef = null, busRef = null;
+        let countdownInterval = null;
+        let previousStatus = null;
+
+        const getTodayDateString = () => new Date().toISOString().slice(0, 10);
+
+        function speak(text) {
+            if (!('speechSynthesis' in window)) return;
+            speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'en-IN';
+            speechSynthesis.speak(utterance);
+        }
+
+        function updateCountdown(eta) {
+            if (countdownInterval) clearInterval(countdownInterval);
+            const etaDisplay = document.getElementById('eta-display');
+            const etaStatusText = document.getElementById('eta-status-text');
+            const lights = {
+                red: document.getElementById('light-red'),
+                yellow: document.getElementById('light-yellow'),
+                green: document.getElementById('light-green')
+            };
+            
+            const update = () => {
+                const distance = eta - Date.now();
+                Object.values(lights).forEach(l => l.classList.remove('red', 'yellow', 'green'));
+
+                if (distance < 0) {
+                    clearInterval(countdownInterval);
+                    etaDisplay.textContent = 'SOON';
+                    etaStatusText.textContent = 'BUS IS NEAR';
+                    lights.green.classList.add('green');
+                    return;
+                }
+                const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+                const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+                etaDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+                
+                if (minutes > 10) {
+                    etaStatusText.textContent = 'WAITING FOR BUS';
+                    lights.red.classList.add('red');
+                } else if (minutes > 2) {
+                    etaStatusText.textContent = 'GETTING CLOSER';
+                    lights.yellow.classList.add('yellow');
+                } else {
+                    etaStatusText.textContent = 'BUS IS NEAR';
+                    lights.green.classList.add('green');
+                }
+            };
+            update();
+            countdownInterval = setInterval(update, 1000);
+        }
+
+        function handleDataChange(snapshot) {
+            if (!snapshot.exists()) {
+                alert("Your entry for today was removed.");
+                resetToLogin();
+                return;
+            }
+            const data = snapshot.val();
+            
+            document.getElementById('staff-name-display').textContent = data.staffName;
+            document.getElementById('token-number-display').textContent = data.tokenNumber;
+            document.getElementById('destination-display').textContent = data.destination;
+            document.getElementById('status-display').textContent = data.status;
+
+            const trafficLightContainer = document.getElementById('traffic-light-container');
+            
+            // Simplified ETA: Assume a fixed time (e.g., 15 mins) from when trip starts.
+            // A real app would use Maps API to calculate ETA from bus location to pickup point.
+            if (data.status === 'Waiting' && data.eta) {
+                trafficLightContainer.classList.remove('hidden');
+                updateCountdown(data.eta);
+            } else {
+                trafficLightContainer.classList.add('hidden');
+                if(countdownInterval) clearInterval(countdownInterval);
+            }
+
+            if (previousStatus && data.status !== previousStatus) {
+                speak(`Your status is now ${data.status}`);
+            }
+            previousStatus = data.status;
+        }
+
+        function handleBusChange(snapshot) {
+            const busData = snapshot.val();
+            const locationDisplay = document.getElementById('bus-location-display');
+            if (busData && busData.live_location) {
+                const { latitude, longitude } = busData.live_location;
+                locationDisplay.textContent = `Lat: ${latitude.toFixed(4)}, Lon: ${longitude.toFixed(4)}`;
+            } else {
+                locationDisplay.textContent = 'Bus is currently idle.';
+            }
+        }
+
+        function showDetailsView(staffData) {
+            document.getElementById('login-view').classList.add('hidden');
+            document.getElementById('details-view').classList.remove('hidden');
+
+            const today = getTodayDateString();
+            staffRef = db.ref(`bus_transport/${today}/staff_queue/${staffData.key}`);
+            busRef = db.ref(`bus_transport/${today}/bus_details`);
+            
+            staffRef.on('value', handleDataChange);
+            busRef.on('value', handleBusChange);
+        }
+        
+        function resetToLogin() {
+            if (staffRef) staffRef.off();
+            if (busRef) busRef.off();
+            if (countdownInterval) clearInterval(countdownInterval);
+            previousStatus = null;
+            document.getElementById('login-view').classList.remove('hidden');
+            document.getElementById('details-view').classList.add('hidden');
+            document.getElementById('mobile-number').value = '';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.database();
+
+            document.getElementById('login-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const mobileNumber = document.getElementById('mobile-number').value;
+                if (!/^\d{10}$/.test(mobileNumber)) {
+                    alert("Please enter a valid 10-digit mobile number.");
+                    return;
+                }
+                const today = getTodayDateString();
+                const queueRef = db.ref(`bus_transport/${today}/staff_queue`);
+                const snapshot = await queueRef.orderByChild('mobileNumber').equalTo(mobileNumber).once('value');
+                
+                if (snapshot.exists()) {
+                    const data = snapshot.val();
+                    const key = Object.keys(data)[0];
+                    const staffData = { key, ...data[key] };
+                    showDetailsView(staffData);
+                } else {
+                    alert("No transport entry found for this mobile number today.");
+                }
+            });
+
+            document.getElementById('back-to-login').addEventListener('click', resetToLogin);
+        });
+    </script>
+
+<script src="./script.js"></script></body></html>
